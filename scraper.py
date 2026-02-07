@@ -347,8 +347,18 @@ def collect_notes(page: Page) -> List[Dict]:
                         # Extrai dados da nota
                         note_data = extract_note_data(page)
                         all_notes.append(note_data)
+
+                        # Monta log rico com detalhes da nota
+                        log_msg = f"Nota coletada: DPS {note_data.get('numero_dps', 'N/A')}"
+                        if note_data.get('valor_total'):
+                             log_msg += f" - Valor: R$ {note_data.get('valor_total')}"
+                        elif note_data.get('valor_servicos'):
+                             log_msg += f" - Valor: R$ {note_data.get('valor_servicos')}"
                         
-                        logger.info(f"Nota coletada: {note_data.get('numero_dps', 'N/A')}")
+                        if note_data.get('tomador_razao_social'):
+                             log_msg += f" - Tomador: {note_data.get('tomador_razao_social')}"
+                             
+                        logger.info(log_msg)
                         
                         # Configura diretório de download com CNPJ se ainda não configurado
                         if not cnpj_prestador_limpo and note_data.get('prestador_cnpj'):
