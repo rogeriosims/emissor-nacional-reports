@@ -27,6 +27,7 @@ class Config:
     # Comportamento
     DELAY_BETWEEN_NOTES = float(os.getenv("DELAY_ENTRE_NOTAS", "1.5"))
     MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
+    DOWNLOAD_DIR = os.getenv('DOWNLOAD_DIR', 'downloads')
     
     # URLs
     BASE_URL = "https://www.nfse.gov.br/EmissorNacional"
