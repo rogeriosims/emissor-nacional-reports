@@ -2,6 +2,7 @@
 """
 Exportador de NFSe do Emissor Nacional.
 Script principal que orquestra todo o processo de extração.
+Suporta extração de notas EMITIDAS e/ou RECEBIDAS.
 """
 import logging
 import sys
@@ -47,15 +48,23 @@ def print_banner():
     print(banner)
 
 
-def print_summary(notes_count: int, excel_file: str, elapsed_time: float):
+def print_summary(notes_emitidas: int, notes_recebidas: int, excel_files: list, elapsed_time: float):
     """Exibe resumo da execução"""
+    total = notes_emitidas + notes_recebidas
+    files_str = "\n   ".join(excel_files) if excel_files else "Nenhum"
+    
     summary = f"""
 ===========================================================
                     RESUMO DA EXECUÇÃO                     
 ===========================================================
-   Notas coletadas: {notes_count:<39} 
-   Arquivo gerado:  {excel_file:<39} 
-   Tempo decorrido: {elapsed_time:.2f}s{' ' * (39 - len(f'{elapsed_time:.2f}s'))} 
+   Notas EMITIDAS:  {notes_emitidas}
+   Notas RECEBIDAS: {notes_recebidas}
+   TOTAL:           {total}
+   
+   Arquivos gerados:
+   {files_str}
+   
+   Tempo decorrido: {elapsed_time:.2f}s
 ===========================================================
     """
     print(summary)
@@ -80,7 +89,19 @@ def main():
         # Valida configurações
         logger.info("Validando configurações...")
         Config.validate()
-        logger.info(f"Período: {Config.START_DATE} até {Config.END_DATE}")
+        
+        # Exibe configuração
+        tipos_habilitados = []
+        if Config.DOWNLOAD_EMITIDAS:
+            tipos_habilitados.append("EMITIDAS")
+        if Config.DOWNLOAD_RECEBIDAS:
+            tipos_habilitados.append("RECEBIDAS")
+        
+        start_br = datetime.strptime(Config.START_DATE, "%Y-%m-%d").strftime("%d/%m/%Y")
+        end_br = datetime.strptime(Config.END_DATE, "%Y-%m-%d").strftime("%d/%m/%Y")
+        
+        logger.info(f"Tipos habilitados: {', '.join(tipos_habilitados)}")
+        logger.info(f"Período: {start_br} até {end_br}")
         logger.info(f"Usuário: {Config.NFSE_USER}")
         logger.info(f"Log salvo em: {log_filename}")
         
@@ -97,22 +118,72 @@ def main():
         logger.info("ETAPA 2: Coleta de Notas")
         logger.info("-" * 60)
         
-        notes = collect_notes(page)
+        all_notes_emitidas = []
+        all_notes_recebidas = []
+        excel_files = []
         
-        if not notes:
+        # Coleta notas EMITIDAS
+        if Config.DOWNLOAD_EMITIDAS:
+            logger.info("📤 Coletando notas EMITIDAS...")
+            notes_emitidas = collect_notes(page, note_type="emitidas")
+            all_notes_emitidas = notes_emitidas
+            logger.info(f"✅ {len(notes_emitidas)} notas emitidas coletadas")
+        
+        # Coleta notas RECEBIDAS
+        if Config.DOWNLOAD_RECEBIDAS:
+            logger.info("📥 Coletando notas RECEBIDAS...")
+            notes_recebidas = collect_notes(page, note_type="recebidas")
+            all_notes_recebidas = notes_recebidas
+            logger.info(f"✅ {len(notes_recebidas)} notas recebidas coletadas")
+        
+        total_notes = len(all_notes_emitidas) + len(all_notes_recebidas)
+        
+        if total_notes == 0:
             logger.warning("Nenhuma nota foi coletada!")
             print("\nAVISO: Nenhuma nota encontrada no período especificado.")
             return 1
         
-        # Geração de relatório
+        # Geração de relatórios
         logger.info("-" * 60)
-        logger.info("ETAPA 3: Geração de Relatório")
+        logger.info("ETAPA 3: Geração de Relatórios")
         logger.info("-" * 60)
         
-        excel_file = generate_excel(notes)
+        if all_notes_emitidas:
+            # Prepara diretório de destino: downloads/CNPJ/ANO/MES/
+            try:
+                 import re
+                 import os
+                 cnpj_limpo = re.sub(r'[^0-9]', '', Config.NFSE_USER)
+                 date_obj = datetime.strptime(Config.START_DATE, "%Y-%m-%d")
+                 ano = date_obj.strftime("%Y")
+                 mes = date_obj.strftime("%m")
+                 
+                 base_report_dir = os.path.join("downloads", cnpj_limpo, ano, mes)
+            except Exception as e:
+                 logger.warning(f"Erro ao definir diretório de relatório: {e}")
+                 base_report_dir = None
+            
+            excel_emitidas = generate_excel(all_notes_emitidas, note_type="emitidas", output_dir=base_report_dir)
+            excel_files.append(excel_emitidas)
+            logger.info(f"📊 Relatório emitidas: {excel_emitidas}")
         
-        # Opcionalmente gera CSV também
-        # csv_file = generate_csv(notes)
+        if all_notes_recebidas:
+            # Reutiliza o diretório se já calculado, senão recalcula (caso emitidas esteja vazio)
+            if 'base_report_dir' not in locals():
+                try:
+                     import re
+                     import os
+                     cnpj_limpo = re.sub(r'[^0-9]', '', Config.NFSE_USER)
+                     date_obj = datetime.strptime(Config.START_DATE, "%Y-%m-%d")
+                     ano = date_obj.strftime("%Y")
+                     mes = date_obj.strftime("%m")
+                     base_report_dir = os.path.join("downloads", cnpj_limpo, ano, mes)
+                except:
+                     base_report_dir = None
+            
+            excel_recebidas = generate_excel(all_notes_recebidas, note_type="recebidas", output_dir=base_report_dir)
+            excel_files.append(excel_recebidas)
+            logger.info(f"📊 Relatório recebidas: {excel_recebidas}")
         
         # Finalização
         elapsed_time = (datetime.now() - start_time).total_seconds()
@@ -121,17 +192,18 @@ def main():
         logger.info("EXPORTAÇÃO CONCLUÍDA COM SUCESSO")
         logger.info("=" * 60)
         
-        print_summary(len(notes), excel_file, elapsed_time)
+        print_summary(len(all_notes_emitidas), len(all_notes_recebidas), excel_files, elapsed_time)
         
-        print(f"\nExportação concluída com sucesso!")
-        print(f"Relatório: {excel_file}")
-        print(f"Log: {log_filename}\n")
+        print(f"\n✅ Exportação concluída com sucesso!")
+        for f in excel_files:
+            print(f"   📄 {f}")
+        print(f"   📋 Log: {log_filename}\n")
         
         return 0
         
     except KeyboardInterrupt:
         logger.warning("Execução interrompida pelo usuário")
-        print("\nExecução cancelada pelo usuário.")
+        print("\nExecução cancelada pel usuário.")
         return 130
         
     except Exception as e:

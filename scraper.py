@@ -8,6 +8,7 @@ import os
 import re
 from datetime import datetime
 from typing import List, Dict
+from urllib.parse import urljoin
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
 from config import Config
 from parser import extract_note_data
@@ -15,108 +16,272 @@ from parser import extract_note_data
 logger = logging.getLogger(__name__)
 
 
-def navigate_to_query_page(page: Page):
+def navigate_to_query_page(page: Page, note_type: str = "emitidas"):
     """
     Navega até a página de consulta de notas.
+    
+    Args:
+        page: Página do Playwright
+        note_type: "emitidas" ou "recebidas"
     """
-    logger.info("Navegando para página de consulta de notas...")
+    logger.info(f"Navegando para página de consulta de notas {note_type}...")
+    
+    # Escolhe URL baseado no tipo
+    if note_type == "recebidas":
+        query_url = Config.QUERY_URL_RECEBIDAS
+    else:
+        query_url = Config.QUERY_URL_EMITIDAS
     
     try:
         # NOTA: Os seletores abaixo são GENÉRICOS
-        # Ajuste conforme a estrutura real do site
+        # Para ajuste fino, execute debug_selectors.py
         
-        # Acessa diretamente a página de notas emitidas
-        logger.info(f"Acessando: {Config.QUERY_URL}")
-        page.goto(Config.QUERY_URL, wait_until="domcontentloaded", timeout=15000)
+        # Aguarda a página carregar completamente após login
+        page.wait_for_load_state('networkidle', timeout=Config.TIMEOUT)
+        time.sleep(1)
+        
+        # Navega para a página de consulta
+        logger.info(f"Acessando: {query_url}")
+        page.goto(query_url, timeout=Config.TIMEOUT, wait_until='networkidle')
         time.sleep(2)
-        page.wait_for_load_state("networkidle", timeout=10000)
         
-        # Preenche filtros de data (baseado no HTML real)
-        try:
-            # Campos de data no HTML real são input[id="datainicio"] e input[id="datafim"]
-            data_inicio = page.query_selector('input#datainicio')
-            if data_inicio:
-                # Limpa campo antes
-                data_inicio.click()
-                data_inicio.fill('')
-                # Formato: DD/MM/YYYY conforme o site
-                data_formatada = Config.START_DATE.split('-')
-                data_br = f"{data_formatada[2]}/{data_formatada[1]}/{data_formatada[0]}"
-                data_inicio.fill(data_br)
-                logger.info(f"Data início preenchida: {data_br}")
-            
-            data_fim = page.query_selector('input#datafim')
-            if data_fim:
-                data_fim.click()
-                data_fim.fill('')
-                # Formato: DD/MM/YYYY conforme o site
-                data_formatada = Config.END_DATE.split('-')
-                data_br = f"{data_formatada[2]}/{data_formatada[1]}/{data_formatada[0]}"
-                data_fim.fill(data_br)
-                logger.info(f"Data fim preenchida: {data_br}")
-            
-            # Clica no botão filtrar
-            filtrar_button = page.query_selector('button:has-text("Filtrar")')
-            if filtrar_button:
-                logger.info("Aplicando filtro...")
-                filtrar_button.click()
-                time.sleep(3)
-                page.wait_for_load_state("networkidle", timeout=10000)
-            else:
-                logger.warning("Botão filtrar não encontrado")
+        # Página deve ter os filtros de data
+        page.wait_for_selector('input#datainicio', timeout=Config.TIMEOUT)
+        page.wait_for_selector('input#datafim', timeout=Config.TIMEOUT)
         
-        except Exception as e:
-            logger.warning(f"Não foi possível preencher filtros de data: {e}")
+        logger.info(f"✅ Página de {note_type} carregada com sucesso")
         
-        logger.info("Página de consulta carregada")
         
+        logger.info(f"✅ Página de {note_type} carregada com sucesso")
+        
+        # A responsabilidade de preencher filtros agora é EXCLUSIVA da função fill_date_filters
+        # para evitar dupla aplicação e recarregamentos desnecessários.
+        
+        logger.info("Página de consulta pronta")
+        
+
     except Exception as e:
-        logger.error(f"Erro ao navegar para página de consulta: {e}")
+        logger.error(f"Erro ao navegar para página de {note_type}: {e}")
         raise
 
 
-def get_notes_from_list(page: Page) -> List[Dict]:
+def fill_date_filters(page: Page):
     """
-    Extrai informações básicas das notas da listagem atual.
-    Retorna lista de dicts com informações para navegação.
+    Preenche os filtros de data na página de consulta.
     """
-    notes_info = []
     
-    # Seletor ajustado baseado no HTML real
-    rows = page.query_selector_all('table.table tbody tr[data-chave]')
+    try:
+        # Converte datas de YYYY-MM-DD para DD/MM/YYYY
+        start_date_br = datetime.strptime(Config.START_DATE, "%Y-%m-%d").strftime("%d/%m/%Y")
+        end_date_br = datetime.strptime(Config.END_DATE, "%Y-%m-%d").strftime("%d/%m/%Y")
+        
+        logger.info(f"Preenchendo filtros de data: {start_date_br} até {end_date_br}")
+        
+        # Garante que inputs estão visíveis e interativos
+        page.wait_for_selector('input#datainicio', state='visible', timeout=10000)
+        
+        # Data Início
+        page.fill('input#datainicio', start_date_br, force=True)
+        
+        # Data Fim
+        page.fill('input#datafim', end_date_br, force=True)
+        
+        # Clica em filtrar/pesquisar
+        # Seletor genérico para botão de filtrar
+        # Tenta encontrar botão com texto "Filtrar" ou "Pesquisar" ou ícone de lupa
+        filter_btn = page.query_selector('button:has-text("Filtrar")') or \
+                     page.query_selector('button:has-text("Pesquisar")') or \
+                     page.query_selector('button[type="submit"]')
+                     
+        if filter_btn:
+            logger.info("Clicando em filtrar...")
+            filter_btn.click()
+            
+            # Aguarda recarregamento da tabela
+            page.wait_for_load_state('networkidle', timeout=Config.TIMEOUT)
+            time.sleep(1)
+        else:
+            logger.warning("Botão de filtrar não encontrado!")
+            
+    except Exception as e:
+        logger.error(f"Erro ao preencher filtros de data: {e}")
+        raise
+
+
+def get_notes_from_current_page(page: Page, note_type: str = "emitidas") -> List[Dict]:
+    """
+    Extrai dados de todas as notas visíveis na página atual.
+    Usa estratégia de coletar URLs primeiro para evitar erros de referência (stale element).
     
-    if not rows:
-        logger.warning("Nenhuma nota encontrada na página")
-        return notes_info
+    Args:
+        page: Página do Playwright
+        note_type: "emitidas" ou "recebidas"
     
-    logger.info(f"Encontradas {len(rows)} notas na listagem")
+    Returns:
+        Lista de dicionários com dados das notas
+    """
+    notes = []
     
-    for idx, row in enumerate(rows):
+    try:
+        # Tenta detectar se não há registros RAPIDAMENTE
         try:
-            # Pega o link de visualizar
-            visualizar_link = row.query_selector('a[href*="Visualizar"]')
+            # Verifica se existe aviso de "Nenhum registro encontrado"
+            # Classe observada: .sem-registros ou texto na tabela
+            no_records = page.query_selector('.sem-registros')
+            if no_records and no_records.is_visible():
+                logger.info("ℹ️ Nenhum registro encontrado nesta pesquisa.")
+                return []
+        except:
+            pass
+
+        # Aguarda a tabela carregada (se não detectou "sem registros")
+        try:
+            page.wait_for_selector('table.table tbody tr[data-chave]', timeout=15000)
+        except PlaywrightTimeout:
+            # Se explodiu o tempo e não achou tabela, confere uma última vez se é "sem registros"
+            if page.query_selector('.sem-registros'):
+                 logger.info("ℹ️ Nenhum registro encontrado (confirmado após wait).")
+                 return []
+            raise # Re-lança se for erro de carregamento mesmo
             
-            if visualizar_link:
-                note_info = {
-                    'index': idx,
-                    'visualizar_url': visualizar_link.get_attribute('href'),
-                    'data_chave': row.get_attribute('data-chave'),
-                    'valor': row.get_attribute('data-valor')
-                }
-                
-                # Extrai data da primeira célula
-                data_cell = row.query_selector('td.td-data')
-                if data_cell:
-                    note_info['data'] = data_cell.inner_text().strip()
-                
-                notes_info.append(note_info)
+        time.sleep(1)
+        
+        # Coleta URLs de visualização de todas as notas na página
+        # Isso evita manter referências a elementos DOM que expiram ao navegar
+        rows = page.query_selector_all('table.table tbody tr[data-chave]')
+        
+        # Estrutura para guardar dados básicos + link para evitar perder contexto
+        notes_to_process = []
+        
+        for row in rows:
+            link_el = row.query_selector('a:has-text("Visualizar")')
+            if link_el:
+                href = link_el.get_attribute('href')
+                if href:
+                    # Verifica status de cancelamento OU substituição na listagem
+                    # Seletor: td.td-situacao img[src*="tb-cancelada.svg"] ou img[src*="tb-subs.svg"]
+                    status_detected = 'NORMAL'
+                    
+                    try:
+                        situacao_cancelada = row.query_selector('td.td-situacao img[src*="tb-cancelada"]')
+                        situacao_substituida = row.query_selector('td.td-situacao img[src*="tb-subs"]')
+                        
+                        if situacao_cancelada:
+                            status_detected = 'CANCELADA'
+                        elif situacao_substituida:
+                            status_detected = 'SUBSTITUIDA'
+                    except:
+                        pass
+                        
+                    notes_to_process.append({
+                        'href': href,
+                        'status': status_detected
+                    })
+        
+        logger.info(f"Encontradas {len(notes_to_process)} notas para processar na página")
+        
+        # URL da listagem para retorno garantido, será usada como base para resolver links relativos
+        current_list_url = page.url
+        
+        # Para cada link de nota
+        for idx, note_item in enumerate(notes_to_process, 1):
+            href = note_item['href']
+            status_listagem = note_item['status']
             
-        except Exception as e:
-            logger.warning(f"Erro ao processar linha {idx}: {e}")
-            continue
-    
-    logger.info(f"Processadas {len(notes_info)} notas da listagem")
-    return notes_info
+            try:
+                # CORREÇÃO DEFINITIVA DE URL:
+                # Usa urljoin para resolver caminhos relativos corretamente baseados na URL ATUAL.
+                # Se href for absoluto, urljoin usa ele. Se for relativo, combina com current_list_url.
+                full_url = urljoin(current_list_url, href)
+                
+                logger.debug(f"Nota {idx}/{len(notes_to_process)}: Acessando {full_url} ({status_listagem})")
+                
+                # Navegação explícita
+                try:
+                    page.goto(full_url, timeout=Config.TIMEOUT, wait_until='domcontentloaded')
+                except Exception as ex:
+                    logger.error(f"Erro ao acessar URL {full_url}: {ex}")
+                    continue
+                
+                # Aguarda página de detalhes carregar
+                try:
+                    # Espera elemento chave da nota
+                    page.wait_for_selector('.panel-title, .alert-danger', timeout=15000)
+                    time.sleep(1) # Estabilidade
+                    
+                    # Verifica se deu erro na página
+                    content = page.content()
+                    if "Ocorreu um erro" in content or "Não foi possível" in content:
+                         logger.warning(f"Nota {idx}: Erro exibido na página de detalhes")
+                         continue
+
+                    # Extrai dados
+                    note_data = extract_note_data(page)
+                    
+                    # Sobrescreve/Define status baseado na listagem (mais confiável PARA IMAGEM)
+                    # Mas se o parser detectou via PAINEL, respeitamos o parser também.
+                    
+                    status_parser = note_data.get('situacao', 'NORMAL').upper()
+                    
+                    if status_listagem in ['CANCELADA', 'SUBSTITUIDA']:
+                        # Listagem "viu" o ícone, então força
+                        note_data['situacao'] = status_listagem
+                    elif status_parser in ['CANCELADA', 'SUBSTITUIDA']:
+                         # Listagem não viu, mas parser viu painel -> Mantém parser
+                         pass
+                    elif not note_data.get('situacao'):
+                        note_data['situacao'] = 'NORMAL'
+                        
+                    # Re-lê para log e nome de arquivo
+                    final_status = note_data.get('situacao')
+                    
+                    if note_data:
+                        notes.append(note_data)
+                        logger.info(f"Nota {idx}/{len(notes_to_process)}: ✅ NFSe {note_data.get('numero_nfse', 'N/A')} - {note_data.get('numero_dps', 'N/A')}")
+                        
+                        # Download de arquivos
+                        if Config.DOWNLOAD_XML or Config.DOWNLOAD_PDF:
+                            download_note_files(page, note_data, Config.DOWNLOAD_BASE_DIR, note_type)
+                    else:
+                        logger.warning(f"Nota {idx}: Falha ao extrair dados (extract_note_data retornou None)")
+                    
+                except PlaywrightTimeout:
+                    logger.error(f"Nota {idx}: Timeout aguardando detalhes")
+                
+            except Exception as e:
+                logger.error(f"Nota {idx}: Erro genérico ao processar - {str(e)}")
+            
+            finally:
+                # SEMPRE tenta voltar para a listagem para garantir o próximo loop
+                try:
+                    # Se estamos na mesma URL da listagem, não precisa fazer nada (erro de antes)
+                    if page.url == current_list_url:
+                        continue
+                        
+                    # Tenta voltar via histórico (mais rápido e mantém estado)
+                    page.go_back(timeout=10000, wait_until='domcontentloaded')
+                    
+                    # Verifica se voltou mesmo
+                    try:
+                         page.wait_for_selector('table.table tbody tr[data-chave]', timeout=5000)
+                    except:
+                         # Se não voltou, força URL
+                         logger.warning("Go back falhou, forçando URL da listagem...")
+                         page.goto(current_list_url, wait_until='networkidle')
+                         
+                except Exception as e:
+                    logger.error(f"CRÍTICO: Falha ao voltar para listagem: {e}")
+                    # Última tentativa de salvação
+                    page.goto(current_list_url, wait_until='networkidle')
+        
+        return notes
+        
+    except PlaywrightTimeout:
+        logger.warning("Timeout aguardando tabela de notas - pode não haver notas nesta página")
+        return []
+    except Exception as e:
+        logger.error(f"Erro ao extrair notas da página: {e}")
+        return []
 
 
 def open_note_detail(page: Page, note_info: Dict, retry_count: int = 0) -> bool:
@@ -227,24 +392,38 @@ def go_to_next_page(page: Page) -> bool:
         icon = link.query_selector('i.fa-angle-right:not(.fa-angle-double-right)')
         if icon:
             try:
+                # Extrai href e navega diretamente
                 href = link.get_attribute('href')
-                logger.info(f"Navegando para próxima página: {href}")
-                link.click()
-                time.sleep(2)
-                page.wait_for_load_state("networkidle", timeout=10000)
+                if not href:
+                    return False
+                    
+                full_url = href
+                if not href.startswith('http'):
+                    full_url = Config.BASE_URL + href if href.startswith('/') else f"{Config.BASE_URL}/{href}"
+                    
+                logger.info(f"Navegando para próxima página: {full_url}")
+                page.goto(full_url, timeout=Config.TIMEOUT, wait_until='networkidle')
+                time.sleep(1) # Estabilidade extra
                 return True
+                
             except Exception as e:
-                logger.warning(f"Erro ao clicar em próxima página: {e}")
+                logger.warning(f"Erro ao navegar para próxima página: {e}")
                 return False
     
     return False
 
 
-def download_note_files(page: Page, note_data: Dict, base_dir: str):
+def download_note_files(page: Page, note_data: Dict, base_dir: str, note_type: str = "emitidas"):
     """
     Baixa os arquivos XML e PDF da nota.
-    Salva em: base_dir/{ano}/{mes}/
+    Salva em: base_dir/{ano}/{mes}/{tipo}/
     Nome: {ano}-{mes}-{dia}_NFSe_{numero}.{ext}
+    
+    Args:
+        page: Página do Playwright
+        note_data: Dicionário com dados da nota
+        base_dir: Diretório base para downloads
+        note_type: "emitidas" ou "recebidas"
     """
     if not note_data.get('numero_dps'):
         return
@@ -260,12 +439,22 @@ def download_note_files(page: Page, note_data: Dict, base_dir: str):
             now = datetime.now()
             dia, mes, ano = now.strftime('%d'), now.strftime('%m'), now.strftime('%Y')
 
-        # Estrutura: downloads/CNPJ/ANO/MES
-        target_dir = os.path.join(base_dir, ano, mes)
+        # Sanitiza CNPJ (remove pontuação)
+        cnpj_limpo = re.sub(r'[^0-9]', '', Config.NFSE_USER)
+        
+        # Estrutura: downloads/CNPJ/ANO/MES/tipo/
+        target_dir = os.path.join(base_dir, cnpj_limpo, ano, mes, note_type)
         os.makedirs(target_dir, exist_ok=True)
 
         # Prefixo do arquivo
         file_prefix = f"{ano}-{mes}-{dia}_NFSe_{note_data['numero_dps']}"
+        
+        # Adiciona sufixo se cancelada ou substituida
+        status_note = str(note_data.get('situacao', '')).upper()
+        if status_note == 'CANCELADA':
+            file_prefix += "_CANCELADA"
+        elif status_note == 'SUBSTITUIDA':
+            file_prefix += "_SUBSTITUIDA"
 
         # --- Download XML (condicional) ---
         if Config.DOWNLOAD_XML:
@@ -307,103 +496,60 @@ def download_note_files(page: Page, note_data: Dict, base_dir: str):
         logger.error(f"Erro geral no download de arquivos: {e}")
 
 
-def collect_notes(page: Page) -> List[Dict]:
+
+
+def collect_notes(page: Page, note_type: str = "emitidas") -> List[Dict]:
     """
-    Função principal de coleta de notas.
-    Navega por todas as páginas e extrai dados de cada nota.
+    Função principal que orquestra a coleta de notas.
+    
+    Args:
+        page: Página do Playwright (já autenticado)
+        note_type: "emitidas" ou "recebidas"
+    
+    Returns:
+        Lista de dicionários com dados das notas
     """
-    logger.info("Iniciando coleta de notas...")
+    logger.info(f"=" * 60)
+    logger.info(f"INICIANDO COLETA DE NOTAS {note_type.upper()}")
+    logger.info(f"=" * 60)
     
     all_notes = []
-    page_number = 1
     
-    # Preparar diretório base de downloads com CNPJ do prestador
-    # O CNPJ será extraído da primeira nota ou da config (melhor passar como arg, mas vamos pegar da primeira nota por enquanto para manter assinatura)
-    base_download_dir = Config.DOWNLOAD_BASE_DIR
-    cnpj_prestador_limpo = None
-
     try:
-        # Navega até página de consulta
-        navigate_to_query_page(page)
+        # Navega para página de consulta
+        navigate_to_query_page(page, note_type)
         
+        # Preenche filtros
+        fill_date_filters(page)
+        
+        # Coleta notas de todas as páginas
+        page_num = 1
         while True:
-            logger.info(f"Processando página {page_number}...")
+            logger.info(f"Processando página {page_num}...")
             
-            # Obtém lista de notas da página atual
-            notes_list = get_notes_from_list(page)
+            # Extrai notas da página atual
+            notes = get_notes_from_current_page(page, note_type)
             
-            if not notes_list:
-                logger.warning("Nenhuma nota encontrada na página")
-                break
-            
-            # Processa cada nota
-            for idx, note_info in enumerate(notes_list):
-                try:
-                    logger.info(f"Processando nota {idx + 1}/{len(notes_list)} da página {page_number}")
-                    
-                    # Abre detalhe da nota
-                    if open_note_detail(page, note_info):
-                        # Aguarda carregamento
-                        time.sleep(Config.DELAY_BETWEEN_NOTES)
-                        
-                        # Extrai dados da nota
-                        note_data = extract_note_data(page)
-                        all_notes.append(note_data)
-
-                        # Monta log rico com detalhes da nota
-                        log_msg = f"Nota coletada: DPS {note_data.get('numero_dps', 'N/A')}"
-                        if note_data.get('valor_total'):
-                             log_msg += f" - Valor: R$ {note_data.get('valor_total')}"
-                        elif note_data.get('valor_servicos'):
-                             log_msg += f" - Valor: R$ {note_data.get('valor_servicos')}"
-                        
-                        if note_data.get('tomador_razao_social'):
-                             log_msg += f" - Tomador: {note_data.get('tomador_razao_social')}"
-                             
-                        logger.info(log_msg)
-                        
-                        # Configura diretório de download com CNPJ se ainda não configurado
-                        if not cnpj_prestador_limpo and note_data.get('prestador_cnpj'):
-                            cnpj_raw = note_data.get('prestador_cnpj')
-                            cnpj_prestador_limpo = re.sub(r'\D', '', cnpj_raw)
-                            logger.info(f"CNPJ Prestador identificado para downloads: {cnpj_prestador_limpo}")
-                        
-                        # Realiza downloads se tiver CNPJ
-                        if cnpj_prestador_limpo:
-                            company_download_dir = os.path.join(base_download_dir, cnpj_prestador_limpo)
-                            download_note_files(page, note_data, company_download_dir)
-                        
-                        # Fecha detalhe
-                        close_note_detail(page)
-                        time.sleep(0.2)
-                    else:
-                        logger.warning(f"Pulando nota {idx + 1} por falha ao abrir")
-                    
-                except Exception as e:
-                    logger.error(f"Erro ao processar nota {idx + 1}: {e}")
-                    # Tenta recuperar voltando para listagem
-                    try:
-                        close_note_detail(page)
-                    except:
-                        pass
-                    continue
+            if notes:
+                all_notes.extend(notes)
+                logger.info(f"✅ {len(notes)} notas coletadas na página {page_num}")
+            else:
+                logger.info(f"Nenhuma nota encontrada na página {page_num}")
             
             # Verifica se há próxima página
-            if has_next_page(page):
-                if go_to_next_page(page):
-                    page_number += 1
-                    time.sleep(1)
-                else:
-                    logger.info("Não foi possível navegar para próxima página")
-                    break
-            else:
-                logger.info("Última página processada")
+            if not go_to_next_page(page):
+                logger.info("Última página alcançada")
                 break
+            
+            page_num += 1
+            time.sleep(Config.DELAY_BETWEEN_NOTES)
         
-        logger.info(f"Coleta finalizada. Total de notas coletadas: {len(all_notes)}")
+        logger.info(f"=" * 60)
+        logger.info(f"COLETA FINALIZADA - {len(all_notes)} notas {note_type}")
+        logger.info(f"=" * 60)
+        
         return all_notes
         
     except Exception as e:
-        logger.error(f"Erro durante coleta de notas: {e}")
+        logger.error(f"Erro durante coleta de notas {note_type}: {e}")
         raise
-

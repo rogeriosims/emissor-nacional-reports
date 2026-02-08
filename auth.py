@@ -152,12 +152,29 @@ class AuthManager:
                 time.sleep(2)
                 current_url = self.page.url
             
-            # Verifica indicadores de erro
-            visible_errors = self.page.query_selector_all('.alert-danger, .error, [class*="erro"]')
-            if visible_errors:
-                error_message = visible_errors[0].inner_text()
-                raise Exception(f"Erro no login: {error_message}")
+            # Verifica indicadores de erro (baseado no HTML fornecido pelo usuário)
+            # HTML: <div class="alert-warning alert"><span class="icone"></span>Usuário e/ou senha inválidos<a class="close" href="javascript:void(0);"></a></div>
             
+            error_selectors = [
+                '.alert-warning', 
+                '.alert-danger', 
+                '.error', 
+                '[class*="erro"]'
+            ]
+            
+            for selector in error_selectors:
+                error_el = self.page.query_selector(selector)
+                if error_el and error_el.is_visible():
+                    error_text = error_el.inner_text().strip()
+                    if "inválidos" in error_text.lower() or "senha" in error_text.lower():
+                        logger.error(f"❌ FALHA NO LOGIN: {error_text}")
+                        raise Exception(f"Credenciais inválidas: {error_text}")
+            
+            # Verifica se fomos redirecionados para a URL de login novamente (muito comum em falha silenciosa)
+            if "/Login?" in self.page.url or self.page.url.endswith("/Login"):
+                 logger.error("❌ FALHA NO LOGIN: Redirecionado de volta para página de login.")
+                 raise Exception("Login falhou - Redirecionado para tela de login")
+
             logger.info("Login realizado com sucesso!")
             return self.page
             

@@ -13,190 +13,127 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 
-def generate_excel(notes: List[Dict], output_filename: str = None) -> str:
+import os
+
+def generate_excel(notes: List[Dict], note_type: str = "emitidas", output_dir: str = None) -> str:
     """
-    Gera arquivo Excel com os dados das notas fiscais.
+    Gera um arquivo Excel com as notas coletadas.
     
     Args:
         notes: Lista de dicionários com dados das notas
-        output_filename: Nome do arquivo (opcional, será gerado automaticamente se não fornecido)
+        note_type: "emitidas" ou "recebidas"
+        output_dir: Diretório onde o arquivo será salvo (opcional)
     
     Returns:
         Caminho do arquivo gerado
     """
     if not notes:
-        raise ValueError("Lista de notas vazia")
+        raise ValueError("Lista de notas está vazia")
     
-    logger.info(f"Gerando Excel com {len(notes)} notas...")
+    logger.info(f"Gerando relatório Excel com {len(notes)} notas {note_type}...")
     
-    # Gera nome do arquivo se não fornecido
-    if not output_filename:
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        output_filename = f"NFSe_Report_{timestamp}.xlsx"
+    #Capitaliza tipo para nomenclatura
+    note_type_cap = note_type.capitalize()  # 'Emitidas' ou 'Recebidas'
     
-    try:
-        # Cria DataFrame
-        df = pd.DataFrame(notes)
+    # Cria um DataFrame do pandas
+    df = pd.DataFrame(notes)
+    
+    # Reordena colunas para destacar 'situacao'
+    cols = list(df.columns)
+    if 'situacao' in cols:
+        cols.remove('situacao')
+        # Insere após data_emissao (índice 4 aprox) ou no início
+        cols.insert(3, 'situacao')
+        df = df[cols]
+    
+    # Gera nome do arquivo com timestamp e tipo
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"NFSe_{note_type_cap}_Report_{timestamp}.xlsx"
+    
+    # Se diretório de saída foi, ajusta caminho completo
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+        filepath = os.path.join(output_dir, filename)
+    else:
+        filepath = filename
+    
+    # Cria o arquivo Excel
+    with pd.ExcelWriter(filepath, engine='openpyxl') as writer:
+        # Nome da sheet (limite de 31 caracteres)
+        sheet_title = f'NFSe {note_type_cap}'[:31]
+        df.to_excel(writer, index=False, sheet_name=sheet_title)
         
-        # Reordena colunas para melhor visualização
-        preferred_order = [
-            'numero_nfse',
-            'data_emissao',
-            'situacao',
-            'prestador_razao_social',
-            'prestador_cnpj',
-            'prestador_municipio',
-            'tomador_razao_social',
-            'tomador_cpf_cnpj',
-            'tomador_municipio',
-            'valor_servicos',
-            'valor_deducoes',
-            'base_calculo',
-            'aliquota',
-            'valor_iss',
-            'iss_retido',
-            'valor_pis',
-            'valor_cofins',
-            'valor_inss',
-            'valor_ir',
-            'valor_csll',
-            'valor_liquido',
-            'codigo_servico',
-            'discriminacao_servicos',
-            'codigo_verificacao'
-        ]
+        # Acessa a planilha
+        worksheet = writer.sheets[sheet_title]
         
-        # Mantém apenas colunas que existem
-        columns = [col for col in preferred_order if col in df.columns]
-        # Adiciona colunas restantes que não estão na ordem preferida
-        remaining_cols = [col for col in df.columns if col not in columns]
-        columns.extend(remaining_cols)
+        # Estilos para cancelamento
+        fill_cancelada = PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid")
+        font_cancelada = Font(color="9C0006")
         
-        df = df[columns]
+        # Estilos para substituição
+        fill_substituida = PatternFill(start_color="FFEB9C", end_color="FFEB9C", fill_type="solid")
+        font_substituida = Font(color="9C5700")
         
-        # Renomeia colunas para nomes mais legíveis
-        column_names = {
-            'numero_nfse': 'Número NFSe',
-            'data_emissao': 'Data Emissão',
-            'situacao': 'Situação',
-            'codigo_verificacao': 'Código Verificação',
-            'prestador_razao_social': 'Prestador - Razão Social',
-            'prestador_cnpj': 'Prestador - CNPJ',
-            'prestador_municipio': 'Prestador - Município',
-            'tomador_razao_social': 'Tomador - Razão Social',
-            'tomador_cpf_cnpj': 'Tomador - CPF/CNPJ',
-            'tomador_municipio': 'Tomador - Município',
-            'valor_servicos': 'Valor Serviços',
-            'valor_deducoes': 'Deduções',
-            'base_calculo': 'Base Cálculo',
-            'aliquota': 'Alíquota',
-            'valor_iss': 'Valor ISS',
-            'iss_retido': 'ISS Retido',
-            'valor_pis': 'PIS',
-            'valor_cofins': 'COFINS',
-            'valor_inss': 'INSS',
-            'valor_ir': 'IR',
-            'valor_csll': 'CSLL',
-            'valor_liquido': 'Valor Líquido',
-            'codigo_servico': 'Código Serviço',
-            'discriminacao_servicos': 'Discriminação dos Serviços'
-        }
+        # Identifica índice da coluna 'situacao' (1-based)
+        idx_situacao = -1
+        for i, col_name in enumerate(df.columns):
+            if col_name == 'situacao':
+                idx_situacao = i + 1
+                break
         
-        df = df.rename(columns=column_names)
+        # Formata o cabeçalho
+        for cell in worksheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
+            cell.alignment = Alignment(horizontal="center", vertical="center")
         
-        # Salva Excel básico
-        df.to_excel(output_filename, index=False, sheet_name='NFSe')
-        
-        # Aplica formatação
-        format_excel(output_filename)
-        
-        logger.info(f"Relatório gerado com sucesso: {output_filename}")
-        return output_filename
-        
-    except Exception as e:
-        logger.error(f"Erro ao gerar Excel: {e}")
-        raise
-
-
-def format_excel(filename: str):
-    """
-    Aplica formatação ao arquivo Excel gerado.
-    """
-    try:
-        wb = load_workbook(filename)
-        ws = wb.active
-        
-        # Formatação do cabeçalho
-        header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
-        header_font = Font(bold=True, color="FFFFFF", size=11)
-        header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        
-        # Aplica formatação ao cabeçalho
-        for cell in ws[1]:
-            cell.fill = header_fill
-            cell.font = header_font
-            cell.alignment = header_alignment
+        # Itera sobre os dados para aplicar formatação condicional
+        for row in worksheet.iter_rows(min_row=2, max_row=worksheet.max_row):
+            # Verifica status
+            status_val = ""
+            if idx_situacao != -1:
+                cell_val = row[idx_situacao-1].value
+                status_val = str(cell_val).upper() if cell_val else ""
+            
+            # Aplica estilos
+            if "CANCELADA" in status_val:
+                for cell in row:
+                    cell.fill = fill_cancelada
+                    cell.font = font_cancelada
+            elif "SUBSTITUIDA" in status_val:
+                for cell in row:
+                    cell.fill = fill_substituida
+                    cell.font = font_substituida
         
         # Ajusta largura das colunas
-        column_widths = {
-            'A': 15,  # Número NFSe
-            'B': 15,  # Data Emissão
-            'C': 12,  # Situação
-            'D': 35,  # Prestador
-            'E': 18,  # CNPJ Prestador
-            'F': 20,  # Município Prestador
-            'G': 35,  # Tomador
-            'H': 18,  # CPF/CNPJ Tomador
-            'I': 20,  # Município Tomador
-            'J': 15,  # Valor Serviços
-            'K': 12,  # Deduções
-            'L': 15,  # Base Cálculo
-            'M': 10,  # Alíquota
-            'N': 12,  # ISS
-            'O': 12,  # ISS Retido
-            'P': 12,  # PIS
-            'Q': 12,  # COFINS
-            'R': 12,  # INSS
-            'S': 12,  # IR
-            'T': 12,  # CSLL
-            'U': 15,  # Valor Líquido
-            'V': 15,  # Código Serviço
-            'W': 50,  # Discriminação
-            'X': 25,  # Código Verificação
-        }
+        for column in worksheet.columns:
+            max_length = 0
+            column_letter = column[0].column_letter
+            
+            for cell in column:
+                try:
+                    if len(str(cell.value)) > max_length:
+                        max_length = len(cell.value)
+                except:
+                    pass
+            
+            adjusted_width = min(max_length + 2, 50)
+            worksheet.column_dimensions[column_letter].width = adjusted_width
         
-        for col, width in column_widths.items():
-            ws.column_dimensions[col].width = width
-        
-        # Congela primeira linha
-        ws.freeze_panes = 'A2'
-        
-        # Aplica filtro automático
-        ws.auto_filter.ref = ws.dimensions
-        
-        # Alinhamento dos dados
-        for row in ws.iter_rows(min_row=2, max_row=ws.max_row):
-            for cell in row:
-                if cell.column_letter in ['J', 'K', 'L', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U']:
-                    # Valores monetários - alinhamento à direita
-                    cell.alignment = Alignment(horizontal="right")
-                else:
-                    cell.alignment = Alignment(vertical="top", wrap_text=False)
-        
-        wb.save(filename)
-        logger.info("Formatação aplicada com sucesso")
-        
-    except Exception as e:
-        logger.warning(f"Erro ao formatar Excel (arquivo básico foi salvo): {e}")
+        # Adiciona filtros automáticos
+        worksheet.auto_filter.ref = worksheet.dimensions
+    
+    logger.info(f"✅ Relatório Excel gerado: {filepath}")
+    return filepath
 
 
-def generate_csv(notes: List[Dict], output_filename: str = None) -> str:
+def generate_csv(notes: List[Dict], note_type: str = "emitidas") -> str:
     """
     Gera arquivo CSV com os dados das notas fiscais.
     
     Args:
         notes: Lista de dicionários com dados das notas
-        output_filename: Nome do arquivo (opcional)
+        note_type: "emitidas" ou "recebidas"
     
     Returns:
         Caminho do arquivo gerado
@@ -204,18 +141,19 @@ def generate_csv(notes: List[Dict], output_filename: str = None) -> str:
     if not notes:
         raise ValueError("Lista de notas vazia")
     
-    logger.info(f"Gerando CSV com {len(notes)} notas...")
+    logger.info(f"Gerando CSV com {len(notes)} notas {note_type}...")
     
-    if not output_filename:
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        output_filename = f"NFSe_Report_{timestamp}.csv"
+    # Define tipo de nota para nomenclatura
+    note_type_cap = note_type.capitalize()
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f"NFSe_{note_type_cap}_Report_{timestamp}.csv"
     
     try:
         df = pd.DataFrame(notes)
-        df.to_csv(output_filename, index=False, encoding='utf-8-sig', sep=';')
+        df.to_csv(filename, index=False, encoding='utf-8-sig', sep=';')
         
-        logger.info(f"CSV gerado com sucesso: {output_filename}")
-        return output_filename
+        logger.info(f"✅ CSV gerado: {filename}")
+        return filename
         
     except Exception as e:
         logger.error(f"Erro ao gerar CSV: {e}")

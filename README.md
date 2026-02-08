@@ -316,10 +316,10 @@ HEADLESS=true
 
 ### Arquivos gerados
 
-1. **Excel**: `NFSe_Report_YYYYMMDD_HHMMSS.xlsx`
+1. **Excel**: `downloads/{CNPJ}/{ANO}/{MES}/NFSe_Report_YYYYMMDD_HHMMSS.xlsx`
    - Planilha formatada com todas as notas
-   - Cabeçalho destacado
-   - Colunas ajustadas
+   - **Sinalização Visual**: Notas Canceladas (Vermelho) e Substituídas (Laranja)
+   - Cabeçalho destacado e colunas ajustadas
    - Filtros automáticos
 
 2. **XML/PDF** (se habilitado): `downloads/{CNPJ}/{ANO}/{MES}/`

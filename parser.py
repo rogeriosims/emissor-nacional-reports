@@ -335,9 +335,23 @@ def extract_note_data(page: Page) -> dict:
     # Painel "Outras Informações" - linha 352
     try:
         situacao_elem = page.query_selector('h3.panel-title:has-text("Outras Informações") + .panel-body .form-group:has-text("Situação da NFS-e") span.texto')
-        data['situacao'] = clean_text(situacao_elem.inner_text()) if situacao_elem else ""
+        situacao_base = clean_text(situacao_elem.inner_text()) if situacao_elem else ""
+
+        # Detecção avançada de cancelamento/substituição por verificação de painéis
+        # Prioriza DETECÇÃO DE PAINEL sobre o campo "Situação da NFS-e" se houver divergência
+        is_substituida = page.query_selector('h3.panel-title:has-text("Evento de Cancelamento de NFS-e por Substituição")')
+        is_cancelada = page.query_selector('h3.panel-title:has-text("Evento de Cancelamento de NFS-e")') # Padrão
+        
+        if is_substituida:
+             data['situacao'] = "SUBSTITUIDA"
+        elif is_cancelada:
+             # Cuidado: Substituída também pode ter evento de cancelamento, mas o título específico ganha
+             data['situacao'] = "CANCELADA"
+        else:
+             data['situacao'] = situacao_base
+
     except Exception as e:
-        logger.debug(f"Erro ao extrair situacao: {e}")
+        logger.debug(f"Erro ao extrair situacao ou evento: {e}")
         data['situacao'] = ""
     
     # Log dos campos vazios para debug
