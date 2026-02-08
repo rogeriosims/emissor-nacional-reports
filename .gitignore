@@ -29,9 +29,11 @@ ENV/
 env/
 .venv/
 
-# Debug e Temporários
+# Debug e Temporários (utilitários debug_selectors.py e explore_manual.py)
 html_nota_detalhe_completo.html
 nota_debug.png
+screenshot_*.png
+html_*.html
 
 # Credenciais
 .env
