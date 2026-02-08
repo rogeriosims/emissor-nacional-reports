@@ -2,6 +2,22 @@
 
 Ferramenta de automação RPA para extração de dados de Notas Fiscais de Serviço Eletrônicas (NFSe) do portal Emissor Nacional, com geração de relatórios em Excel.
 
+## 📑 Índice de Navegação Rápida
+
+- [Características](#-características)
+- [Estrutura e Arquivos do Sistema](#%EF%B8%8F-estrutura-e-arquivos-do-sistema)
+  - [Arquivos Principais](#-arquivos-principais-core)
+  - [Utilitários de Debug](#%EF%B8%8F-utilitários-e-acessórios-de-debug)
+  - [Arquivos de Configuração](#-arquivos-de-configuração-e-documentação)
+  - [Arquivos Gerados na Execução](#-arquivos-gerados-durante-a-execução)
+  - [Arquivos Auxiliares e de Debug](#-arquivos-auxiliares-e-de-debug)
+- [Instalação](#-instalação)
+- [Configuração](#%EF%B8%8F-configuração)
+- [Uso](#-uso)
+  - [Comandos Principais](#-comandos-principais)
+- [Ajustes Necessários](#-ajustes-necessários)
+- [Troubleshooting](#-troubleshooting)
+
 ## 📋 Características
 
 - ✅ Automação completa via navegador (Playwright)
@@ -16,20 +32,148 @@ Ferramenta de automação RPA para extração de dados de Notas Fiscais de Servi
 - ✅ Tratamento de erros com retry automático
 - ✅ Execução em modo headless ou visível
 
-## 🏗️ Arquitetura
+
+## 🏗️ Estrutura e Arquivos do Sistema
+
+### 📂 Arquivos Principais (Core)
+
+| Arquivo | Tipo | Descrição | Responsabilidade |
+|---------|------|-----------|------------------|
+| `main.py` | Core | **Orquestrador Principal** | Ponto de entrada da aplicação. Coordena o fluxo completo: autenticação → navegação → extração → relatório |
+| `auth.py` | Core | **Módulo de Autenticação** | Gerencia login automático no Emissor Nacional com Playwright |
+| `scraper.py` | Core | **Motor de Coleta** | Navega pelo site, faz busca de notas, gerencia paginação e abre detalhes |
+| `parser.py` | Core | **Extrator de Dados** | Extrai todos os campos das notas (identificação, valores, prestador, tomador, retenções) |
+| `excel.py` | Core | **Gerador de Relatórios** | Cria planilhas Excel formatadas com cabeçalhos, filtros e ajuste de colunas |
+| `config.py` | Core | **Gerenciador de Configurações** | Carrega e valida variáveis de ambiente do arquivo `.env` |
+
+### 🛠️ Utilitários e Acessórios de Debug
+
+| Arquivo | Tipo | Descrição | Quando Usar |
+|---------|------|-----------|-------------|
+| `debug_selectors.py` | **Debug** | **Capturador de Estrutura HTML** | Use quando os seletores CSS/XPath precisarem ser ajustados. Faz login, abre uma nota e salva HTML completo + screenshot para análise |
+| `explore_manual.py` | **Debug** | **Explorador Manual Interativo** | Use para navegação manual guiada. Faz login automaticamente e permite que você navegue livremente, salvando HTML e screenshots de páginas específicas |
+| `install.sh` | **Instalação** | **Script de Instalação Automatizada** | Instalador bash que configura ambiente virtual, instala dependências Python e navegadores Playwright (Linux/Mac) |
+
+#### 🔍 Como usar `debug_selectors.py`
+
+```bash
+python debug_selectors.py
+```
+
+**O que faz:**
+1. ✅ Faz login automaticamente
+2. ✅ Navega para consulta de notas
+3. ✅ Abre a primeira nota disponível
+4. ✅ Salva HTML completo: `html_nota_detalhe_completo.html`
+5. ✅ Salva screenshot: `nota_debug.png`
+6. ✅ Analisa e lista elementos automaticamente (inputs, tabelas, IDs/classes)
+7. ✅ Fornece exemplos de seletores CSS
+
+**Arquivos gerados:**
+- `html_nota_detalhe_completo.html` - Estrutura HTML completa da nota
+- `nota_debug.png` - Screenshot da página de detalhe
+
+**Use quando:**
+- Seletores pararem de funcionar (site mudou)
+- Precisar adicionar novos campos para extração
+- Estiver ajustando o script para novo layout
+
+#### 🧭 Como usar `explore_manual.py`
+
+```bash
+python explore_manual.py
+```
+
+**O que faz:**
+1. ✅ Faz login automaticamente
+2. ⏸️ Pausa para você navegar até a **listagem de notas**
+3. ✅ Salva HTML + screenshot da listagem
+4. ⏸️ Pausa para você abrir os **detalhes de uma nota**
+5. ✅ Salva HTML + screenshot dos detalhes
+
+**Arquivos gerados:**
+- `screenshot_pos_login.png` / `html_pos_login.html`
+- `screenshot_listagem.png` / `html_listagem.html`
+- `screenshot_nota_detalhe.png` / `html_nota_detalhe.html`
+
+**Use quando:**
+- Estiver configurando pela primeira vez
+- Precisar mapear o fluxo completo de navegação
+- Quiser explorar diferentes páginas/funcionalidades
+- Precisar identificar seletores de múltiplas telas
+
+### 📄 Arquivos de Configuração e Documentação
+
+| Arquivo | Tipo | Descrição |
+|---------|------|-----------|
+| `.env.example` | Configuração | Template de configuração com todas as variáveis disponíveis |
+| `.env` | Configuração | **Credenciais e configurações reais** (não versionado no git) |
+| `requirements.txt` | Dependências | Lista de pacotes Python necessários (playwright, openpyxl, python-dotenv) |
+| `README.md` | Documentação | Documentação técnica completa do sistema (este arquivo) |
+| `QUICKSTART.md` | Documentação | Guia rápido de instalação e uso básico |
+| `.gitignore` | Git | Define arquivos a serem ignorados (`.env`, logs, Excel, screenshots, etc.) |
+
+### 📊 Arquivos Gerados Durante a Execução
+
+| Padrão | Tipo | Descrição |
+|--------|------|-----------|
+| `NFSe_Report_YYYYMMDD_HHMMSS.xlsx` | Relatório | Planilha Excel com todas as notas extraídas |
+| `nfse_export_YYYYMMDD_HHMMSS.log` | Log | Log detalhado da execução (debug, informações, erros) |
+| `downloads/{CNPJ}/{ANO}/{MES}/` | Downloads | Estrutura de pastas organizadas por CNPJ/período |
+| `downloads/{CNPJ}/{ANO}/{MES}/YYYY-MM-DD_NFSe_{NUM}.xml` | XML | Arquivo XML da NFSe |
+| `downloads/{CNPJ}/{ANO}/{MES}/YYYY-MM-DD_NFSe_{NUM}.pdf` | PDF | DANFSe em PDF |
+
+### 🔧 Arquivos Auxiliares e de Debug
+
+Estes arquivos são gerados pelos utilitários de debug e análise:
+
+| Arquivo | Gerado por | Finalidade | Uso |
+|---------|------------|------------|-----|
+| `html_nota_detalhe_completo.html` | `debug_selectors.py` | HTML completo da página de detalhe da nota | Abrir no navegador + F12 para inspecionar seletores |
+| `nota_debug.png` | `debug_selectors.py` | Screenshot da página de detalhe | Visualizar layout e identificar elementos visualmente |
+| `screenshot_pos_login.png` | `explore_manual.py` | Screenshot após login | Validar autenticação e página inicial |
+| `html_pos_login.html` | `explore_manual.py` | HTML da página após login | Inspecionar estrutura da dashboard/menu |
+| `screenshot_listagem.png` | `explore_manual.py` | Screenshot da lista de notas | Identificar estrutura da tabela de resultados |
+| `html_listagem.html` | `explore_manual.py` | HTML da página de listagem | Inspecionar seletores da tabela e paginação |
+| `screenshot_nota_detalhe.png` | `explore_manual.py` | Screenshot dos detalhes da nota | Visualizar campos e layout da nota |
+| `html_nota_detalhe.html` | `explore_manual.py` | HTML da página de detalhe | Inspecionar todos os campos da nota |
+
+**💡 Dica de Uso:**
+1. Abra os arquivos `.html` no seu navegador Chrome/Firefox
+2. Pressione **F12** para abrir DevTools
+3. Use o seletor de elementos (ícone 🔍) para clicar nos campos desejados
+4. Copie o seletor CSS/XPath (botão direito → Copy → Copy selector)
+5. Cole nos arquivos .py correspondentes
+
+**🎯 Quando usar cada ferramenta:**
+- **`debug_selectors.py`**: Quando você só precisa ajustar os campos de extração de uma nota
+- **`explore_manual.py`**: Quando você precisa mapear todo o fluxo ou múltiplas páginas
+
+
+### 🎯 Arquitetura Simplificada
 
 ```
-nfse-nacional-report/
-├── main.py                # Orquestrador principal
-├── auth.py                # Módulo de autenticação
-├── scraper.py             # Coleta e navegação
-├── parser.py              # Extração de dados
-├── excel.py               # Geração de relatórios
-├── config.py              # Configurações
-├── requirements.txt       # Dependências
-├── .env.example           # Template de configuração
-├── .env                   # Credenciais (NÃO versionado)
-└── README.md              # Esta documentação
+┌─────────────────────────────────────────────────────────────┐
+│                         main.py                             │
+│                  (Orquestrador Principal)                   │
+└──────────────┬──────────────────────────────────────────────┘
+               │
+    ┌──────────┼──────────┬──────────┬──────────┬─────────────┐
+    │          │          │          │          │             │
+    ▼          ▼          ▼          ▼          ▼             ▼
+┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐  ┌──────────┐
+│config  │ │ auth   │ │scraper │ │parser  │ │ excel  │  │ .env     │
+│  .py   │ │  .py   │ │  .py   │ │  .py   │ │  .py   │  │          │
+└────────┘ └────────┘ └────────┘ └────────┘ └────────┘  └──────────┘
+   ▲                                                           │
+   └───────────────────────────────────────────────────────────┘
+                    (Carrega configurações)
+
+Utilitários de Debug (Uso Independente):
+┌──────────────────────┐  ┌────────────────────┐
+│ debug_selectors.py   │  │ explore_manual.py  │
+│ (Captura Automática) │  │ (Exploração Guiada)│
+└──────────────────────┘  └────────────────────┘
 ```
 
 ## 🚀 Instalação
@@ -126,11 +270,20 @@ Os arquivos são organizados automaticamente:
 ```
 
 **Exemplo:**
-- Diretório padrão: `downloads/37015437000109/2025/12/`
-- Diretório customizado: `c:\notas\37015437000109/2025/12/`
+- Diretório padrão: `downloads/16701716000156/2025/12/`
+- Diretório customizado: `c:\notas\16701716000156/2025/12/`
 ```
 
 ## 🎯 Uso
+
+### 📋 Comandos Principais
+
+| Comando | Finalidade | Quando Usar |
+|---------|------------|-------------|
+| `python main.py` | **Execução Normal** - Coleta notas e gera relatório Excel | Uso diário/produção |
+| `python debug_selectors.py` | **Debug Automático** - Captura HTML e analisa primeira nota | Ajustar seletores rapidamente |
+| `python explore_manual.py` | **Exploração Manual** - Navegação guiada com capturas | Mapear fluxo completo ou novas páginas |
+| `./install.sh` (Linux/Mac) | **Instalação Automatizada** - Configura ambiente completo | Primeira instalação |
 
 ### Execução básica
 
