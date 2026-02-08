@@ -9,6 +9,8 @@ Ferramenta de automação RPA para extração de dados de Notas Fiscais de Servi
 - ✅ Coleta de todas as notas de um período
 - ✅ Paginação automática
 - ✅ Extração de todos os campos relevantes
+- ✅ **Download automático de XML e PDF**
+- ✅ **Organização multi-tenant por CNPJ**
 - ✅ Geração de Excel formatado e filtrável
 - ✅ Logs detalhados para auditoria
 - ✅ Tratamento de erros com retry automático
@@ -101,6 +103,31 @@ TIMEOUT=30000           # Timeout em milissegundos
 # Configurações de comportamento
 DELAY_ENTRE_NOTAS=1.5   # Delay entre notas (segundos)
 MAX_RETRIES=3           # Máximo de tentativas em caso de erro
+
+# Configurações de Download
+DOWNLOAD_BASE_DIR=downloads  # Diretório base (ex: c:\notas, downloads)
+DOWNLOAD_XML=true            # Baixar arquivos XML
+DOWNLOAD_PDF=true            # Baixar arquivos PDF (DANFSe)
+```
+
+### Estrutura de Arquivos Baixados
+
+Os arquivos são organizados automaticamente:
+
+```
+{DOWNLOAD_BASE_DIR}/
+  └── {CNPJ_PRESTADOR}/
+      └── {ANO}/
+          └── {MES}/
+              ├── 2025-12-15_NFSe_221.xml
+              ├── 2025-12-15_NFSe_221.pdf
+              ├── 2025-12-10_NFSe_219.xml
+              └── 2025-12-10_NFSe_219.pdf
+```
+
+**Exemplo:**
+- Diretório padrão: `downloads/37015437000109/2025/12/`
+- Diretório customizado: `c:\notas\37015437000109/2025/12/`
 ```
 
 ## 🎯 Uso
@@ -142,7 +169,12 @@ HEADLESS=true
    - Colunas ajustadas
    - Filtros automáticos
 
-2. **Log**: `nfse_export_YYYYMMDD_HHMMSS.log`
+2. **XML/PDF** (se habilitado): `downloads/{CNPJ}/{ANO}/{MES}/`
+   - Arquivos XML da NFSe
+   - Arquivos PDF (DANFSe)
+   - Nomenclatura: `YYYY-MM-DD_NFSe_{NUMERO}.{ext}`
+
+3. **Log**: `nfse_export_YYYYMMDD_HHMMSS.log`
    - Registro detalhado da execução
    - Útil para debug e auditoria
 
@@ -235,8 +267,9 @@ TIMEOUT=60000
 - [ ] Filtros por prestador/tomador
 - [ ] Execução agendada (cron)
 - [ ] Interface gráfica (GUI)
-- [ ] Download de PDFs das notas
+- [ ] Download de notas tomadas
 - [ ] Integração com sistemas contábeis
+- [ ] Verificação de duplicatas em re-execução
 
 ## 📄 Licença
 

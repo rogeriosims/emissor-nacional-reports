@@ -40,6 +40,8 @@ nota_debug.png
 *.xlsx
 *.csv
 *.pdf
+*.xml
+notas/
 
 # Logs
 *.log

@@ -267,39 +267,41 @@ def download_note_files(page: Page, note_data: Dict, base_dir: str):
         # Prefixo do arquivo
         file_prefix = f"{ano}-{mes}-{dia}_NFSe_{note_data['numero_dps']}"
 
-        # --- Download XML ---
-        try:
-            with page.expect_download(timeout=10000) as download_info:
-                # Botão XML
-                btn_xml = page.query_selector('a[data-original-title="Download XML"]')
-                if btn_xml:
-                    btn_xml.click()
-                    download = download_info.value
-                    
-                    target_path = os.path.join(target_dir, f"{file_prefix}.xml")
-                    download.save_as(target_path)
-                    logger.info(f"XML salvo: {target_path}")
-                else:
-                    logger.warning("Botão Download XML não encontrado")
-        except Exception as e:
-            logger.error(f"Erro ao baixar XML da nota {note_data['numero_dps']}: {e}")
+        # --- Download XML (condicional) ---
+        if Config.DOWNLOAD_XML:
+            try:
+                with page.expect_download(timeout=10000) as download_info:
+                    # Botão XML
+                    btn_xml = page.query_selector('a[data-original-title="Download XML"]')
+                    if btn_xml:
+                        btn_xml.click()
+                        download = download_info.value
+                        
+                        target_path = os.path.join(target_dir, f"{file_prefix}.xml")
+                        download.save_as(target_path)
+                        logger.info(f"XML salvo: {target_path}")
+                    else:
+                        logger.warning("Botão Download XML não encontrado")
+            except Exception as e:
+                logger.error(f"Erro ao baixar XML da nota {note_data['numero_dps']}: {e}")
 
-        # --- Download PDF (DANFSe) ---
-        try:
-            with page.expect_download(timeout=10000) as download_info:
-                # Botão PDF
-                btn_pdf = page.query_selector('a[data-original-title="Download DANFSe"]')
-                if btn_pdf:
-                    btn_pdf.click()
-                    download = download_info.value
-                    
-                    target_path = os.path.join(target_dir, f"{file_prefix}.pdf")
-                    download.save_as(target_path)
-                    logger.info(f"PDF salvo: {target_path}")
-                else:
-                    logger.warning("Botão Download PDF não encontrado")
-        except Exception as e:
-            logger.error(f"Erro ao baixar PDF da nota {note_data['numero_dps']}: {e}")
+        # --- Download PDF (DANFSe) (condicional) ---
+        if Config.DOWNLOAD_PDF:
+            try:
+                with page.expect_download(timeout=10000) as download_info:
+                    # Botão PDF
+                    btn_pdf = page.query_selector('a[data-original-title="Download DANFSe"]')
+                    if btn_pdf:
+                        btn_pdf.click()
+                        download = download_info.value
+                        
+                        target_path = os.path.join(target_dir, f"{file_prefix}.pdf")
+                        download.save_as(target_path)
+                        logger.info(f"PDF salvo: {target_path}")
+                    else:
+                        logger.warning("Botão Download PDF não encontrado")
+            except Exception as e:
+                logger.error(f"Erro ao baixar PDF da nota {note_data['numero_dps']}: {e}")
 
     except Exception as e:
         logger.error(f"Erro geral no download de arquivos: {e}")
@@ -317,7 +319,7 @@ def collect_notes(page: Page) -> List[Dict]:
     
     # Preparar diretório base de downloads com CNPJ do prestador
     # O CNPJ será extraído da primeira nota ou da config (melhor passar como arg, mas vamos pegar da primeira nota por enquanto para manter assinatura)
-    base_download_dir = Config.DOWNLOAD_DIR
+    base_download_dir = Config.DOWNLOAD_BASE_DIR
     cnpj_prestador_limpo = None
 
     try:
